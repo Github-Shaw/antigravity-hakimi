@@ -364,3 +364,74 @@ test('message fork mounts after Copy, uses Fiber stepIndex, supports Scheme A in
   assert.equal(doc.getElementById('ag-message-fork-tooltip'), null);
   assert.equal(doc.getElementById('ag-message-fork-menu'), null);
 });
+
+test('⌥⌘F forks the latest turn, ⌥⇧⌘F targets a new Worktree, and editable targets are ignored', async () => {
+  buildRenderer();
+  const doc = createDomHarness();
+  const rowActive = makeSidebarRow(doc, ACTIVE_ID);
+  doc.body.appendChild(rowActive.row);
+  const tbHist = makeMessageToolbar(doc, {
+    isLatest: false,
+    fiberSteps: [{ step: { case: 'userInput' }, status: 3, metadata: { sourceTrajectoryStepInfo: { stepIndex: 11 } } }],
+  });
+  const tbLatest = makeMessageToolbar(doc, {
+    isLatest: true,
+    fiberSteps: [{ metadata: { sourceTrajectoryStepInfo: { stepIndex: 25 } } }],
+  });
+  doc.body.appendChild(tbHist.outer);
+  doc.body.appendChild(tbLatest.outer);
+
+  const forkCalls = [];
+  const sandbox = {
+    console, Date, Math, JSON, Number, String, Boolean, Array, Object, Map, Set, RegExp, Promise, Error, URL, AbortController,
+    document: doc,
+    location: { protocol: 'https:', hostname: '127.0.0.1', pathname: `/c/${ACTIVE_ID}`, assign() {} },
+    navigator: { platform: 'MacIntel', language: 'zh-CN' },
+    localStorage: { _m: new Map(), getItem(k) { return this._m.get(k) ?? null; }, setItem(k, v) { this._m.set(k, String(v)); } },
+    matchMedia: () => ({ matches: true, addEventListener() {} }),
+    getComputedStyle: () => ({ backgroundColor: 'rgb(24, 24, 24)', display: 'block', visibility: 'visible', opacity: '1' }),
+    setInterval: (fn, ms) => { const t = setInterval(fn, ms); t.unref?.(); return t; }, clearInterval,
+    setTimeout: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, clearTimeout,
+    addEventListener() {}, removeEventListener() {},
+    contextMeterAPI: {
+      forkSession: (id, opts) => { forkCalls.push({ id, opts }); return Promise.resolve({ ok: true, newCascadeId: NEW_ID, warnings: [] }); },
+      getSettings: async () => ({ ok: false }),
+      getTokenHistory: async () => ({ ok: false }),
+    },
+  };
+  sandbox.window = sandbox.globalThis = sandbox;
+  vm.runInNewContext(
+    `${fs.readFileSync(path.join(ROOT, 'payload/dist/meter-core.js'), 'utf8')}\n${fs.readFileSync(path.join(ROOT, 'payload/dist/meter-renderer.js'), 'utf8')}`,
+    sandbox,
+    { filename: 'meter-renderer-message-fork-shortcut.test.js' }
+  );
+  const api = sandbox.__AGContextMeter;
+
+  const histBtn = tbHist.group.querySelector('button[data-hakimi-msg-fork="true"]');
+  const latestBtn = tbLatest.group.querySelector('button[data-hakimi-msg-fork="true"]');
+  assert.ok(histBtn && latestBtn);
+
+  // ⌥⌘F 始终作用于最新一轮，当前工作区派生
+  doc.dispatchDocEvent({ type: 'keydown', key: 'f', altKey: true, metaKey: true });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(JSON.parse(JSON.stringify(forkCalls[0])), { id: ACTIVE_ID, opts: { forkAtStepIndex: 25, targetForkWorkspace: 1 } });
+
+  // ⌥⇧⌘F 新建 Worktree 派生
+  doc.dispatchDocEvent({ type: 'keydown', key: 'f', altKey: true, metaKey: true, shiftKey: true });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(JSON.parse(JSON.stringify(forkCalls[1])), { id: ACTIVE_ID, opts: { forkAtStepIndex: 25, targetForkWorkspace: 2 } });
+
+  // 缺少 ⌥ 或 ⌘ 的组合不触发
+  doc.dispatchDocEvent({ type: 'keydown', key: 'f', metaKey: true });
+  doc.dispatchDocEvent({ type: 'keydown', key: 'f', altKey: true });
+  // 输入框内按键不触发
+  const input = doc.createElement('input');
+  doc.body.appendChild(input);
+  doc.dispatchDocEvent({ type: 'keydown', key: 'f', altKey: true, metaKey: true, target: input });
+  assert.equal(forkCalls.length, 2);
+
+  // dispose 后快捷键失效且不抛错
+  api.dispose();
+  doc.dispatchDocEvent({ type: 'keydown', key: 'f', altKey: true, metaKey: true });
+  assert.equal(forkCalls.length, 2);
+});

@@ -2741,9 +2741,14 @@
       en: 'Fork from here (Shift+click / Right-click: New Worktree)'
     },
     'msg.fork.tipLatest': {
-      'zh-CN': '派生会话分支（Shift+点击 / 右键：新 Worktree）',
-      'zh-TW': '派生工作階段分支（Shift+點擊 / 右鍵：新 Worktree）',
-      en: 'Fork conversation (Shift+click / Right-click: New Worktree)'
+      'zh-CN': '派生会话分支（⌥⌘F；Shift+点击 / 右键：新 Worktree）',
+      'zh-TW': '派生工作階段分支（⌥⌘F；Shift+點擊 / 右鍵：新 Worktree）',
+      en: 'Fork conversation (⌥⌘F; Shift+click / Right-click: New Worktree)'
+    },
+    'msg.fork.noTarget': {
+      'zh-CN': '当前会话暂无可派生分支的轮次',
+      'zh-TW': '目前工作階段暫無可派生分支的輪次',
+      en: 'No forkable turn in this conversation'
     },
     'msg.fork.busy': { 'zh-CN': '正在从此处派生分支…', 'zh-TW': '正在從此處派生分支…', en: 'Forking from here…' },
     'msg.fork.busyWorktree': { 'zh-CN': '正在新建 Worktree 并派生分支…', 'zh-TW': '正在新建 Worktree 並派生分支…', en: 'Creating Worktree for forked conversation…' },
@@ -10504,6 +10509,42 @@
     });
   }
 
+  function isMessageForkEditableTarget(target) {
+    if (!target || typeof target.closest !== 'function') return false;
+    if (target.isContentEditable === true) return true;
+    for (const sel of ['input', 'textarea', 'select', '[contenteditable="true"]', '[contenteditable=""]', '[role="textbox"]', '[role="combobox"]']) {
+      if (target.closest(sel)) return true;
+    }
+    return false;
+  }
+
+  function pickShortcutForkButton() {
+    const btns = Array.from(document.querySelectorAll?.(`button[${MSG_FORK_BTN_ATTR}="true"]`) || []);
+    return btns.length ? btns[btns.length - 1] : null;
+  }
+
+  // 全局快捷键：⌥⌘F 从当前会话最新一轮派生，⌥⇧⌘F 新建 Worktree 派生。
+  function onMessageForkShortcut(e) {
+    if (state.disposed || !e || e.defaultPrevented || e.repeat) return false;
+    if (String(e.key || '').toLowerCase() !== 'f') return false;
+    const isMac = /Mac/i.test(String(navigator?.platform || ''));
+    if (isMac ? !e.metaKey : !e.ctrlKey) return false;
+    if (!e.altKey) return false;
+    if (isMessageForkEditableTarget(e.target)) return false;
+    const btn = pickShortcutForkButton();
+    const toast = (m) => { if (typeof showModelSwitchToast === 'function') showModelSwitchToast(m); };
+    if (!btn) { toast(t('msg.fork.noTarget')); return false; }
+    try { e.preventDefault?.(); e.stopPropagation?.(); } catch {}
+    hideMessageForkTip(); closeMessageForkMenu();
+    void triggerMessageFork(btn.getAttribute?.('data-cascade-id') || route() || '', {
+      forkAtStepIndex: Number(btn.getAttribute?.('data-fork-step-index')),
+      targetForkWorkspace: e.shiftKey ? 2 : 1,
+      isHistorical: btn.getAttribute?.('data-is-historical') === 'true',
+      cleared: btn.getAttribute?.('data-cleared') === 'true'
+    });
+    return true;
+  }
+
   function createMessageForkButton(sibling) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -10620,6 +10661,7 @@
       mf.docBound = true;
       document.addEventListener('scroll', onMessageForkDocEvent, true);
       document.addEventListener('keydown', onMessageForkDocEvent, true);
+      document.addEventListener('keydown', onMessageForkShortcut, true);
       document.addEventListener('mousedown', onMessageForkDocEvent, true);
     }
     syncMessageForkButtons();
@@ -10668,6 +10710,7 @@
       mf.docBound = false;
       document.removeEventListener('scroll', onMessageForkDocEvent, true);
       document.removeEventListener('keydown', onMessageForkDocEvent, true);
+      document.removeEventListener('keydown', onMessageForkShortcut, true);
       document.removeEventListener('mousedown', onMessageForkDocEvent, true);
     }
     for (const id of [MSG_FORK_STYLE_ID, MSG_FORK_TIP_ID, MSG_FORK_MENU_ID]) {

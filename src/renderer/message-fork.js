@@ -273,6 +273,42 @@
     });
   }
 
+  function isMessageForkEditableTarget(target) {
+    if (!target || typeof target.closest !== 'function') return false;
+    if (target.isContentEditable === true) return true;
+    for (const sel of ['input', 'textarea', 'select', '[contenteditable="true"]', '[contenteditable=""]', '[role="textbox"]', '[role="combobox"]']) {
+      if (target.closest(sel)) return true;
+    }
+    return false;
+  }
+
+  function pickShortcutForkButton() {
+    const btns = Array.from(document.querySelectorAll?.(`button[${MSG_FORK_BTN_ATTR}="true"]`) || []);
+    return btns.length ? btns[btns.length - 1] : null;
+  }
+
+  // 全局快捷键：⌥⌘F 从当前会话最新一轮派生，⌥⇧⌘F 新建 Worktree 派生。
+  function onMessageForkShortcut(e) {
+    if (state.disposed || !e || e.defaultPrevented || e.repeat) return false;
+    if (String(e.key || '').toLowerCase() !== 'f') return false;
+    const isMac = /Mac/i.test(String(navigator?.platform || ''));
+    if (isMac ? !e.metaKey : !e.ctrlKey) return false;
+    if (!e.altKey) return false;
+    if (isMessageForkEditableTarget(e.target)) return false;
+    const btn = pickShortcutForkButton();
+    const toast = (m) => { if (typeof showModelSwitchToast === 'function') showModelSwitchToast(m); };
+    if (!btn) { toast(t('msg.fork.noTarget')); return false; }
+    try { e.preventDefault?.(); e.stopPropagation?.(); } catch {}
+    hideMessageForkTip(); closeMessageForkMenu();
+    void triggerMessageFork(btn.getAttribute?.('data-cascade-id') || route() || '', {
+      forkAtStepIndex: Number(btn.getAttribute?.('data-fork-step-index')),
+      targetForkWorkspace: e.shiftKey ? 2 : 1,
+      isHistorical: btn.getAttribute?.('data-is-historical') === 'true',
+      cleared: btn.getAttribute?.('data-cleared') === 'true'
+    });
+    return true;
+  }
+
   function createMessageForkButton(sibling) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -389,6 +425,7 @@
       mf.docBound = true;
       document.addEventListener('scroll', onMessageForkDocEvent, true);
       document.addEventListener('keydown', onMessageForkDocEvent, true);
+      document.addEventListener('keydown', onMessageForkShortcut, true);
       document.addEventListener('mousedown', onMessageForkDocEvent, true);
     }
     syncMessageForkButtons();
@@ -437,6 +474,7 @@
       mf.docBound = false;
       document.removeEventListener('scroll', onMessageForkDocEvent, true);
       document.removeEventListener('keydown', onMessageForkDocEvent, true);
+      document.removeEventListener('keydown', onMessageForkShortcut, true);
       document.removeEventListener('mousedown', onMessageForkDocEvent, true);
     }
     for (const id of [MSG_FORK_STYLE_ID, MSG_FORK_TIP_ID, MSG_FORK_MENU_ID]) {
